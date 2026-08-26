@@ -11,6 +11,46 @@ much friction it caused, not by how hard it is to fix.
 
 ---
 
+## 0. A bug: `x_axis_description` reserves its space in the top margin
+
+`src/chart.rs`, `x_axis_description`. The text is drawn *below* the axis —
+
+```rust
+.set("y", py + Self::DESCRIPTION_OFFSET as f64)
+.set("dominant-baseline", "text-before-edge")
+```
+
+— but the space for it is reserved in `margins[0]`:
+
+```rust
+self.margins[0] = self.margins[0].max(Self::DESCRIPTION_HEIGHT + Self::DESCRIPTION_OFFSET);
+```
+
+`src/chart.rs:179` documents the order as `// top, right, bottom, left`, and the
+neighbouring methods agree with that: `x_labels` sets `margins[2]`, and
+`y_axis_description` sets `margins[3]`. This one should be `margins[2]`.
+
+**It is worse than one margin's worth**, because `update_view` counts the top
+margin twice:
+
+```rust
+let vh = self.plot_height + 2 * self.margins[0] as u32 + self.margins[2] as u32;
+```
+
+With the current constants that is `2 × (20 + 36) = 112` user units of empty
+space above every chart that carries an x-axis title, and nothing reserved below
+it. It is silent: the chart renders, the title lands in the right place, and the
+only symptom is a hole over the plot that looks like a layout mistake in the
+consuming figure.
+
+It cost real time on three figures in the book before the cause was found —
+each looked like the caller's own spacing error. The workaround in those figures
+is to stop calling `x_axis_description` and draw the title as ordinary text
+beneath the plot. Worth noting for anyone doing the same: the plot area comes
+out horizontally centred within the element, because `update_view` adds the left
+margin twice to the width, so the element's own centre is the correct x for a
+hand-drawn axis title.
+
 ## 1. There is no way to place free text in data coordinates
 
 Charts can label axes, ticks, spectral-locus wavelengths and Planckian
